@@ -1,0 +1,52 @@
+;
+; I2S output, 32 bit slots per channel (BCK = 64 x fs), stereo.
+; Based on audio_i2s.pio from raspberrypi/pico-extras (BSD-3-Clause).
+;
+; Pins:  OUT base      = DIN
+;        side-set base = BCK, side-set base+1 = LRCK
+;
+; FIFO: one 32-bit word per channel, left first, MSB-aligned sample.
+; Every bit takes 2 PIO cycles -> state machine clock = fs * 64 * 2.
+;
+
+.program i2s_out
+.side_set 2
+                    ;        /--- LRCK
+                    ;        |/-- BCK
+bitloop1:           ;        ||
+    out pins, 1       side 0b10
+    jmp x-- bitloop1  side 0b11
+    out pins, 1       side 0b00
+public entry_point:   ; start in the LRCK-low (= LEFT) half, so FIFO word 0 = left
+    set x, 30         side 0b01
+
+bitloop0:
+    out pins, 1       side 0b00
+    jmp x-- bitloop0  side 0b01
+    out pins, 1       side 0b10
+    set x, 30         side 0b11
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void i2s_out_program_init(PIO pio, uint sm, uint offset, uint data_pin, uint clock_pin_base) {
+    pio_sm_config c = i2s_out_program_get_default_config(offset);
+
+    sm_config_set_out_pins(&c, data_pin, 1);
+    sm_config_set_sideset_pins(&c, clock_pin_base);
+    sm_config_set_out_shift(&c, false, true, 32);   // MSB first, autopull 32 bit
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);  // 8-word TX FIFO
+
+    pio_sm_init(pio, sm, offset, &c);
+
+    uint pin_mask = (1u << data_pin) | (3u << clock_pin_base);
+    pio_sm_set_pindirs_with_mask(pio, sm, pin_mask, pin_mask);
+    pio_sm_set_pins(pio, sm, 0);
+
+    pio_gpio_init(pio, data_pin);
+    pio_gpio_init(pio, clock_pin_base);
+    pio_gpio_init(pio, clock_pin_base + 1);
+
+    pio_sm_exec(pio, sm, pio_encode_jmp(offset + i2s_out_offset_entry_point));
+}
+%}

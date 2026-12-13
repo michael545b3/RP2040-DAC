@@ -1,0 +1,19 @@
+# Firmware build output
+02_Firmware/build/
+
+# Python
+__pycache__/
+*.pyc
+
+# KiCad: backups, caches, lock files, local view settings
+*-backups/
+*.kicad_prl
+fp-info-cache
+*.lck
+\#auto_saved_files#
+_autosave-*
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
